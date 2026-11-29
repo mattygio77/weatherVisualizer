@@ -114,6 +114,7 @@ export function degToCardinal(deg: number | null): string {
 
 interface RainState {
   lastCumulativeIn: number | null;
+  lastPacketTs: number | null;
   lastResetDay: number;
   todaySumIn: number;
   stormSumIn: number;
@@ -123,12 +124,19 @@ interface RainState {
 
 const rainState: RainState = {
   lastCumulativeIn: null,
+  lastPacketTs: null,
   lastResetDay: new Date().getDate(),
   todaySumIn: 0,
   stormSumIn: 0,
   lastRainTimestamp: 0,
   tipTimestamps: []
 };
+
+export function initRainState(lastCumulativeIn: number | null) {
+  if (lastCumulativeIn !== null && !isNaN(lastCumulativeIn)) {
+    rainState.lastCumulativeIn = lastCumulativeIn;
+  }
+}
 
 /**
  * Computes rain delta and rolling rain rate (in/hr) with zero-spike safety.
@@ -151,11 +159,12 @@ export function processRainTelemetry(
   }
 
   let deltaIn = 0;
+  const gapSec = rainState.lastPacketTs !== null ? timestamp - rainState.lastPacketTs : null;
 
   // Case A: Wi-Fi display provided dailyrainin directly
   if (rawDailyRainIn !== null && !isNaN(rawDailyRainIn)) {
     if (rainState.lastCumulativeIn !== null) {
-      if (rawDailyRainIn >= rainState.lastCumulativeIn && (rawDailyRainIn - rainState.lastCumulativeIn) < 2.0) {
+      if (rawDailyRainIn >= rainState.lastCumulativeIn && (rawDailyRainIn - rainState.lastCumulativeIn) < 10.0) {
         deltaIn = Math.round((rawDailyRainIn - rainState.lastCumulativeIn) * 100) / 100;
       } else if (rawDailyRainIn < rainState.lastCumulativeIn) {
         // Midnight reset on display
@@ -168,7 +177,7 @@ export function processRainTelemetry(
   // Case B: RTL-SDR cumulative rain_in counter
   else if (rawRainIn !== null && !isNaN(rawRainIn)) {
     if (rainState.lastCumulativeIn !== null) {
-      if (rawRainIn >= rainState.lastCumulativeIn && (rawRainIn - rainState.lastCumulativeIn) < 2.0) {
+      if (rawRainIn >= rainState.lastCumulativeIn && (rawRainIn - rainState.lastCumulativeIn) < 10.0) {
         deltaIn = Math.round((rawRainIn - rainState.lastCumulativeIn) * 100) / 100;
       } else if (rawRainIn < rainState.lastCumulativeIn) {
         // Battery replacement or counter rollover
@@ -182,8 +191,12 @@ export function processRainTelemetry(
   if (deltaIn > 0) {
     rainState.lastRainTimestamp = timestamp;
     rainState.stormSumIn = Math.round((rainState.stormSumIn + deltaIn) * 100) / 100;
-    rainState.tipTimestamps.push({ ts: timestamp, amount: deltaIn });
+    // Only count toward 15-minute live rain rate if not a post-outage catch-up delta
+    if (gapSec !== null && gapSec <= 900) {
+      rainState.tipTimestamps.push({ ts: timestamp, amount: deltaIn });
+    }
   }
+  rainState.lastPacketTs = timestamp;
 
   // Prune tips older than 15 minutes (900 seconds)
   const cutoff = timestamp - 900;

@@ -1,5 +1,5 @@
 import { insertBatchReadings, getDb, getState, setState, getDbStats } from './db';
-import type { WeatherReading } from './meteorology';
+import { initRainState, type WeatherReading } from './meteorology';
 
 const FLUSH_INTERVAL_HOURS = parseFloat(process.env.FLUSH_INTERVAL_HOURS || '3');
 const FLUSH_INTERVAL_MS = FLUSH_INTERVAL_HOURS * 3600 * 1000;
@@ -55,6 +55,8 @@ const stationState: StationState = {
   yearRainCounter: 28.95,
   yearStr: '2026'
 };
+
+let lastPersistedRainIn: number | null = null;
 
 // Initialize 24-hour RAM cache and persistent baselines from SQLite at container startup
 export function initBuffer() {
@@ -180,17 +182,35 @@ export function initBuffer() {
       setState('year_str', curYearStr);
     }
 
-    // Compute initial rain totals from RAM cache or baseline
+    // Restore last known cumulative rain counter so post-outage delta is recovered
+    const savedLastRainIn = getState('last_rain_in');
+    if (savedLastRainIn !== null) {
+      const parsedLastRain = parseFloat(savedLastRainIn);
+      if (!isNaN(parsedLastRain)) {
+        lastPersistedRainIn = parsedLastRain;
+        initRainState(parsedLastRain);
+      }
+    }
+
+    // Compute initial rain totals from RAM cache and persisted baseline
     let r24 = 0;
     for (const r of recentCache24h) {
       r24 += (r.rain_delta_in || 0);
     }
-    const initToday = stationState.midnightDay === '2026-11-05' ? 0.13 : 0;
+    const initToday = lastPersistedRainIn !== null && stationState.midnightDay === todayStr
+      ? Math.max(0, Math.round((lastPersistedRainIn - stationState.midnightRainCounter) * 100) / 100)
+      : (stationState.midnightDay === '2026-11-05' ? 0.13 : 0);
+    const initMonth = lastPersistedRainIn !== null && stationState.monthStr === curMonthStr
+      ? Math.max(0, Math.round((lastPersistedRainIn - stationState.monthRainCounter) * 100) / 100)
+      : initToday;
+    const initYear = lastPersistedRainIn !== null && stationState.yearStr === curYearStr
+      ? Math.max(0, Math.round((lastPersistedRainIn - stationState.yearRainCounter) * 100) / 100)
+      : initToday;
     ramRainTotals = {
       rainToday: initToday,
       rain24h: Math.max(initToday, Math.round(r24 * 100) / 100),
-      monthTotal: initToday,
-      yearTotal: initToday
+      monthTotal: initMonth,
+      yearTotal: initYear
     };
 
     console.log(`[RAM-Buffer] Station state initialized: midnight baseline=${stationState.midnightRainCounter} (${stationState.midnightDay}), TodayRain=${ramRainTotals.rainToday}"`);
@@ -228,6 +248,11 @@ export function updateRainAndPush(reading: WeatherReading, rawRainIn: number | n
   ramDbStats.rawCount++;
 
   if (rawRainIn !== null && !isNaN(rawRainIn)) {
+    if (lastPersistedRainIn === null || rawRainIn !== lastPersistedRainIn) {
+      lastPersistedRainIn = rawRainIn;
+      setState('last_rain_in', String(rawRainIn));
+    }
+
     const d = new Date(reading.timestamp * 1000);
     const dayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const monthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;

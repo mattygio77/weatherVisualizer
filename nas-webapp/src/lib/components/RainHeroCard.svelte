@@ -27,7 +27,7 @@
       <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono">
         Rainfall &amp; Rate
       </span>
-      <div class="text-xs font-mono font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+      <div class="text-sm font-mono font-medium text-slate-500 dark:text-slate-400 mt-0.5">
         Live Rate: <strong class="text-slate-700 dark:text-slate-200">{isOnline ? formatRainRate(reading?.rain_rate_in_hr, unit) : '--'}</strong>
       </div>
     </div>
@@ -40,54 +40,54 @@
 
   <!-- Middle: Hero Today's Rain Display -->
   <div class="my-3">
-    <div class="flex items-baseline gap-2">
-      <span class="text-5xl sm:text-6xl font-bold font-mono tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+    <div class="flex items-baseline gap-2.5">
+      <span class="text-6xl sm:text-7xl font-bold font-mono tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
         {formatRain(reading?.rain_today_in ?? rainToday, unit)}
       </span>
-      <span class="text-xs font-mono text-slate-400 uppercase tracking-wider">
+      <span class="text-sm font-mono text-slate-400 uppercase tracking-wider">
         Today
       </span>
     </div>
   </div>
 
   <!-- Bottom: 4-Cell Accumulation Grid -->
-  <div class="grid grid-cols-4 gap-2 pt-4 border-t border-slate-100 dark:border-slate-800/80 z-10 text-center sm:text-left min-h-[64px] items-start">
+  <div class="grid grid-cols-4 gap-3 pt-4 border-t border-slate-100 dark:border-slate-800/80 z-10 text-center sm:text-left min-h-[72px] items-start">
     <!-- Storm Total -->
     <div class="flex flex-col">
-      <span class="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
+      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
         Storm
       </span>
-      <span class="text-xs sm:text-sm font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
         {formatRain(reading?.storm_rain_in, unit)}
       </span>
     </div>
 
     <!-- 24 Hours -->
     <div class="flex flex-col">
-      <span class="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
+      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
         24 Hours
       </span>
-      <span class="text-xs sm:text-sm font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
         {formatRain(rain24h, unit)}
       </span>
     </div>
 
     <!-- Month to Date -->
     <div class="flex flex-col">
-      <span class="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
+      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
         Month
       </span>
-      <span class="text-xs sm:text-sm font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
         {formatRain(monthTotal, unit)}
       </span>
     </div>
 
     <!-- Year to Date -->
     <div class="flex flex-col">
-      <span class="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
+      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
         Year
       </span>
-      <span class="text-xs sm:text-sm font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
         {formatRain(yearTotal, unit)}
       </span>
     </div>

@@ -190,6 +190,8 @@
           feelsData.push([gapStartMs, null], [gapEndMs, null]);
           dewData.push([gapStartMs, null], [gapEndMs, null]);
           humidityData.push([gapStartMs, null], [gapEndMs, null]);
+          rainData.push([gapStartMs, null], [gapEndMs, null]);
+          rainRateData.push([gapStartMs, null], [gapEndMs, null]);
           windData.push([gapStartMs, null], [gapEndMs, null]);
           gustData.push([gapStartMs, null], [gapEndMs, null]);
         }
@@ -303,7 +305,7 @@
         type: 'line',
         step: 'end',
         data: rainData,
-        connectNulls: true,
+        connectNulls: false,
         showSymbol: false,
         lineStyle: { width: 2, color: '#38BDF8' },
         itemStyle: { color: '#38BDF8' },
@@ -323,7 +325,7 @@
         name: `Rain Rate (${rainUnitLabel}/h)`,
         type: 'line',
         data: rainRateData,
-        connectNulls: true,
+        connectNulls: false,
         smooth: false,
         showSymbol: false,
         lineStyle: { width: 2, color: '#F43F5E' },
