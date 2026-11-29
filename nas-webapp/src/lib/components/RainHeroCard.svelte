@@ -41,7 +41,7 @@
   <!-- Middle: Hero Today's Rain Display -->
   <div class="my-3">
     <div class="flex items-baseline gap-2.5">
-      <span class="text-6xl sm:text-7xl font-bold font-mono tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+      <span class="text-5xl sm:text-6xl font-bold font-mono tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
         {formatRain(reading?.rain_today_in ?? rainToday, unit)}
       </span>
       <span class="text-sm font-mono text-slate-400 uppercase tracking-wider">
