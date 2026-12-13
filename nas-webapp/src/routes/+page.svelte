@@ -23,9 +23,10 @@
   let lowTemp = data.lowTemp;
   let trend1h = data.trend1h;
   let rainToday = data.rainToday || 0;
-  let rain24h = data.rain24h;
   let monthTotal = data.monthTotal;
   let yearTotal = data.yearTotal;
+  let rainHourly24h: number[] = data.rainHourly24h || [];
+  let lastRainEvent: { timestamp: number; amount: number } | null = data.lastRainEvent || null;
   let sparkline = data.sparkline || [];
 
   let lastPacketSecondsAgo = reading ? Math.max(0, Math.floor(Date.now() / 1000 - reading.timestamp)) : -1;
@@ -120,6 +121,16 @@
           bufferStats.queueLength++;
         }
 
+        if ((fresh.rain_delta_in || 0) > 0) {
+          lastRainEvent = { timestamp: fresh.timestamp, amount: fresh.rain_delta_in };
+          if (rainHourly24h.length === 24) {
+            rainHourly24h = [
+              ...rainHourly24h.slice(0, 23),
+              Math.round((rainHourly24h[23] + fresh.rain_delta_in) * 100) / 100
+            ];
+          }
+        }
+
         // Live high/low & sparkline update
         if (fresh.temp_f !== undefined && fresh.temp_f !== null) {
           if (highTemp === null || fresh.temp_f > highTemp) highTemp = fresh.temp_f;
@@ -182,9 +193,10 @@
           {reading}
           {unit}
           {rainToday}
-          {rain24h}
           {monthTotal}
           {yearTotal}
+          {rainHourly24h}
+          {lastRainEvent}
           {isOnline}
         />
       </div>

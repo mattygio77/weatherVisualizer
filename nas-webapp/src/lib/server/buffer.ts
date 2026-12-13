@@ -57,6 +57,7 @@ const stationState: StationState = {
 };
 
 let lastPersistedRainIn: number | null = null;
+let lastRainEvent: { timestamp: number; amount: number } | null = null;
 
 // Initialize 24-hour RAM cache and persistent baselines from SQLite at container startup
 export function initBuffer() {
@@ -214,6 +215,20 @@ export function initBuffer() {
     };
 
     console.log(`[RAM-Buffer] Station state initialized: midnight baseline=${stationState.midnightRainCounter} (${stationState.midnightDay}), TodayRain=${ramRainTotals.rainToday}"`);
+
+    // Seed last rain event from RAM cache or SQLite once on boot
+    for (let i = recentCache24h.length - 1; i >= 0; i--) {
+      if ((recentCache24h[i].rain_delta_in || 0) > 0) {
+        lastRainEvent = { timestamp: recentCache24h[i].timestamp, amount: recentCache24h[i].rain_delta_in };
+        break;
+      }
+    }
+    if (!lastRainEvent) {
+      const lastRow = db.prepare('SELECT timestamp, rain_delta_in as amount FROM readings_raw WHERE rain_delta_in > 0 ORDER BY timestamp DESC LIMIT 1').get() as any;
+      if (lastRow && lastRow.timestamp) {
+        lastRainEvent = { timestamp: Number(lastRow.timestamp), amount: Number(lastRow.amount) };
+      }
+    }
   } catch (err: any) {
     console.warn(`[RAM-Buffer] Cache initialization note: ${err.message}`);
   }
@@ -301,6 +316,10 @@ export function updateRainAndPush(reading: WeatherReading, rawRainIn: number | n
   r24 += (reading.rain_delta_in || 0);
   ramRainTotals.rain24h = Math.max(ramRainTotals.rainToday, Math.round(r24 * 100) / 100);
 
+  if ((reading.rain_delta_in || 0) > 0) {
+    lastRainEvent = { timestamp: reading.timestamp, amount: reading.rain_delta_in };
+  }
+
   pushReading(reading);
 }
 
@@ -321,6 +340,27 @@ export function getRamDbStats() {
 
 export function getRamRainTotals(): RamRainTotals {
   return { ...ramRainTotals };
+}
+
+export function getLastRainEvent(): { timestamp: number; amount: number } | null {
+  return lastRainEvent ? { ...lastRainEvent } : null;
+}
+
+export function getHourlyRain24h(): number[] {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const currentHourStart = Math.floor(nowSec / 3600) * 3600;
+  const start24h = currentHourStart - 23 * 3600;
+  const buckets = new Array(24).fill(0);
+
+  for (const r of recentCache24h) {
+    if (r.timestamp >= start24h && (r.rain_delta_in || 0) > 0) {
+      const idx = Math.floor((r.timestamp - start24h) / 3600);
+      if (idx >= 0 && idx < 24) {
+        buckets[idx] = Math.round((buckets[idx] + r.rain_delta_in) * 100) / 100;
+      }
+    }
+  }
+  return buckets;
 }
 
 export function setRainBaseline(newMidnightCounter: number, newDayStr?: string) {

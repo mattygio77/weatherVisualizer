@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { UnitSystem } from '$lib/types';
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onMount, onDestroy } from 'svelte';
 
   export let unit: UnitSystem = 'imperial';
   export let theme: 'light' | 'dark' = 'dark';
@@ -12,6 +12,23 @@
   const dispatch = createEventDispatcher();
 
   let flushing = false;
+  let now = new Date();
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
+
+  onMount(() => {
+    now = new Date();
+    clockTimer = setInterval(() => {
+      now = new Date();
+    }, 1000);
+  });
+
+  onDestroy(() => {
+    if (clockTimer) clearInterval(clockTimer);
+  });
+
+  $: weekdayStr = now.toLocaleDateString([], { weekday: 'short' });
+  $: dateStr = now.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  $: timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   async function handleManualFlush() {
     if (flushing) return;
@@ -47,14 +64,14 @@
 </script>
 
 <header class="border-b border-slate-200 dark:border-slate-800/80 bg-white/70 dark:bg-[#0c121e]/80 backdrop-blur-md sticky top-0 z-30 transition-colors">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-    <!-- Left: Station Title & Live Pulse -->
-    <div class="flex items-center gap-3">
-      <div class="flex items-center gap-2">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+    <!-- Left: Station Title, Live Pulse & Subtle Date/Time -->
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div class="flex items-center gap-2 shrink-0">
         <span class="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
           AcuRite Iris
         </span>
-        <span class="text-[10px] font-mono tracking-wider uppercase px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium">
+        <span class="text-[10px] font-mono tracking-wider uppercase px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium hidden sm:inline-block">
           5-in-1
         </span>
       </div>
@@ -62,7 +79,7 @@
       <div class="h-4 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block"></div>
 
       <!-- Live status pulse -->
-      <div class="flex items-center gap-1.5 text-xs">
+      <div class="flex items-center gap-1.5 text-xs shrink-0">
         <span class="relative flex h-2 w-2">
           {#if isOnline}
             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -75,11 +92,18 @@
           {isOnline ? 'LIVE' : 'OFFLINE'}
         </span>
         {#if !isOnline && lastPacketSecondsAgo >= 0}
-          <span class="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+          <span class="text-[11px] text-slate-400 dark:text-slate-500 font-mono hidden sm:inline">
             · No Signal ({formatLastSeen(lastPacketSecondsAgo)})
           </span>
         {/if}
       </div>
+
+      <div class="h-3.5 w-px bg-slate-200 dark:bg-slate-800"></div>
+
+      <!-- Subtle live date & time (no seconds) -->
+      <span class="text-[11px] font-mono text-slate-400 dark:text-slate-500 whitespace-nowrap tabular-nums">
+        <span class="hidden sm:inline">{weekdayStr}, </span>{dateStr} · {timeStr}
+      </span>
     </div>
 
     <!-- Right: Buffer Pill, Unit Toggle & Theme Toggle -->

@@ -1,5 +1,5 @@
 import type { PageServerLoad } from './$types';
-import { getLatestReading, getBufferStats, getHistoryFromRam, getRamDbStats, getRamRainTotals } from '$lib/server/buffer';
+import { getLatestReading, getBufferStats, getHistoryFromRam, getRamDbStats, getRamRainTotals, getHourlyRain24h, getLastRainEvent } from '$lib/server/buffer';
 
 export const load: PageServerLoad = async () => {
   const latest = getLatestReading();
@@ -75,6 +75,8 @@ export const load: PageServerLoad = async () => {
     rain24h: rainTotals.rain24h,
     monthTotal: rainTotals.monthTotal,
     yearTotal: rainTotals.yearTotal,
+    rainHourly24h: getHourlyRain24h(),
+    lastRainEvent: getLastRainEvent(),
     sparkline
   };
 };
