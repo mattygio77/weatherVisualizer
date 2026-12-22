@@ -18,3 +18,8 @@ services:
       - INGEST_API_KEY=${INGEST_API_KEY:-acurite_sdr_secure_ingest_key_2026}
       - FLUSH_INTERVAL_HOURS=3
       - TZ=America/New_York
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

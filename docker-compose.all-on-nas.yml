@@ -13,6 +13,17 @@ services:
       - DEBUG=true
     ports:
       - "3001:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   rtl_433:
     image: hertzg/rtl_433:latest
@@ -20,19 +31,32 @@ services:
     restart: unless-stopped
     privileged: true
     depends_on:
-      - pi-relay
+      pi-relay:
+        condition: service_healthy
     devices:
       - /dev/bus/usb:/dev/bus/usb
-    command: >
-      -f 433.92M
-      -R 40
-      -g 42.1
-      -F syslog:pi-relay:1514
-      -F log
-      -F kv
-      -M time:unix:usec:utc
-      -M level
-      -M stats
+    # Wait for pi-relay DNS/port even on non-Compose daemon restarts, and omit -F kv
+    # to avoid flooding Synology's log driver while pi-relay logs all decoded packets.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "[rtl_433-init] Waiting for pi-relay:3001..."
+        until nc -z -w 2 pi-relay 3001; do sleep 1; done
+        echo "[rtl_433-init] pi-relay reachable, starting rtl_433..."
+        exec /usr/local/bin/rtl_433 \
+          -f 433.92M \
+          -R 40 \
+          -g 42.1 \
+          -F syslog:pi-relay:1514 \
+          -F log \
+          -M time:unix:usec:utc \
+          -M level \
+          -M stats
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   weather-web:
     build: ./nas-webapp
@@ -40,7 +64,8 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
-      - pi-relay
+      pi-relay:
+        condition: service_healthy
     ports:
       - "3000:3000"
     volumes:
@@ -56,3 +81,8 @@ services:
       - FLUSH_INTERVAL_HOURS=3
       - PI_BACKFILL_URL=http://pi-relay:3001/spool
       - TZ=America/New_York
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
