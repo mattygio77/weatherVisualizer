@@ -14,7 +14,10 @@ export const handle: Handle = async ({ event, resolve }) => {
     path.startsWith('/api/ingest') ||
     path.startsWith('/weatherstation') ||
     path.startsWith('/_app') ||
-    path.startsWith('/favicon')
+    path.startsWith('/favicon') ||
+    path.startsWith('/apple-touch-icon') ||
+    path.startsWith('/icon-') ||
+    path === '/manifest.webmanifest'
   ) {
     return resolve(event);
   }
