@@ -49,12 +49,9 @@ tar --exclude='node_modules' --exclude='.git' --exclude='.svelte-kit' --exclude=
   nas-webapp | \
   ssh -o StrictHostKeyChecking=no $KEY_ARG "${NAS_USER}@${NAS_IP}" "tar -xzf - -C ${TARGET_DIR} && cp ${TARGET_DIR}/docker-compose.all-on-nas.yml ${TARGET_DIR}/docker-compose.yml"
 
-# 3. Clean up any obsolete .env files and set persistent pin.txt
-echo "🧹 Cleaning up any obsolete .env files on NAS..."
-ssh -o StrictHostKeyChecking=no $KEY_ARG "${NAS_USER}@${NAS_IP}" "rm -f ${TARGET_DIR}/.env ${TARGET_DIR}/.env.example"
-
-echo "🔑 Ensuring active PIN (789789) is set in ${TARGET_DIR}/data/pin.txt..."
-ssh -o StrictHostKeyChecking=no $KEY_ARG "${NAS_USER}@${NAS_IP}" "echo -n '789789' > ${TARGET_DIR}/data/pin.txt"
+# 3. Clean up obsolete .env and legacy pin.txt so DASHBOARD_PIN in compose is authoritative
+echo "🧹 Cleaning up obsolete .env and legacy pin.txt on NAS..."
+ssh -o StrictHostKeyChecking=no $KEY_ARG "${NAS_USER}@${NAS_IP}" "rm -f ${TARGET_DIR}/.env ${TARGET_DIR}/.env.example ${TARGET_DIR}/data/pin.txt"
 
 echo "================================================================="
 echo " Sync complete! Files are staged at ${TARGET_DIR}."

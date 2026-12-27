@@ -14,7 +14,13 @@ interface AttemptTracker {
 const ipAttempts = new Map<string, AttemptTracker>();
 
 export function getEffectivePin(): string {
-  // 1. Check data directory for pin.txt
+  // 1. Primary source of truth: DASHBOARD_PIN from docker-compose / container env
+  const envPin = process.env.DASHBOARD_PIN?.trim();
+  if (envPin) {
+    return envPin;
+  }
+
+  // 2. Optional fallback: data/pin.txt if DASHBOARD_PIN is unset
   const dataDir = process.env.DB_PATH ? path.dirname(process.env.DB_PATH) : path.resolve('./data');
   const pinFilePath = path.join(dataDir, 'pin.txt');
   if (fs.existsSync(pinFilePath)) {
@@ -22,11 +28,6 @@ export function getEffectivePin(): string {
       const pinFromFile = fs.readFileSync(pinFilePath, 'utf-8').trim();
       if (pinFromFile) return pinFromFile;
     } catch {}
-  }
-
-  // 2. Check process.env.DASHBOARD_PIN (ignore stale 123456 default)
-  if (process.env.DASHBOARD_PIN && process.env.DASHBOARD_PIN.trim() && process.env.DASHBOARD_PIN.trim() !== '123456') {
-    return process.env.DASHBOARD_PIN.trim();
   }
 
   return '789789';
