@@ -1,5 +1,36 @@
 export type UnitSystem = 'imperial' | 'metric';
 
+export const STORM_GAP_SECONDS = 12 * 3600;
+
+export interface StormSummary {
+  startTimestamp: number;
+  endTimestamp: number;
+  totalIn: number;
+  peakRateInHr: number;
+}
+
+export function applyTipToStorm(
+  current: StormSummary | null,
+  timestamp: number,
+  deltaIn: number,
+  rateInHr: number = 0
+): StormSummary {
+  if (!current || timestamp - current.endTimestamp > STORM_GAP_SECONDS) {
+    return {
+      startTimestamp: timestamp,
+      endTimestamp: timestamp,
+      totalIn: Math.round(deltaIn * 100) / 100,
+      peakRateInHr: Math.round(rateInHr * 100) / 100
+    };
+  }
+  return {
+    startTimestamp: Math.min(current.startTimestamp, timestamp),
+    endTimestamp: Math.max(current.endTimestamp, timestamp),
+    totalIn: Math.round((current.totalIn + deltaIn) * 100) / 100,
+    peakRateInHr: Math.round(Math.max(current.peakRateInHr, rateInHr) * 100) / 100
+  };
+}
+
 export interface WeatherReading {
   timestamp: number;
   temp_f: number;

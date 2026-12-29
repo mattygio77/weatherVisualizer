@@ -95,9 +95,9 @@
 
     const isDark = theme === 'dark';
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
-    const gridLeft = isMobile ? 38 : 55;
-    const gridRight = isMobile ? 38 : 55;
-    const titleLeft = isMobile ? 38 : 55;
+    const gridLeft = isMobile ? 46 : 55;
+    const gridRight = isMobile ? 54 : 62;
+    const titleLeft = gridLeft;
     const textColor = isDark ? '#94A3B8' : '#64748B';
     const titleColor = isDark ? '#CBD5E1' : '#334155';
     const gridLineColor = isDark ? 'rgba(30, 41, 59, 0.6)' : 'rgba(226, 232, 240, 0.8)';
@@ -311,10 +311,11 @@
         itemStyle: { color: '#38BDF8' },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(56, 189, 248, 0.35)' },
+            { offset: 0, color: 'rgba(56, 189, 248, 0.26)' },
             { offset: 1, color: 'rgba(56, 189, 248, 0.02)' }
           ])
         },
+        z: 1,
         xAxisIndex: 1,
         yAxisIndex: 2
       });
@@ -328,8 +329,13 @@
         connectNulls: false,
         smooth: false,
         showSymbol: false,
-        lineStyle: { width: 2, color: '#F43F5E' },
+        lineStyle: {
+          width: 2,
+          type: 'dotted',
+          color: isDark ? 'rgba(244, 63, 94, 0.65)' : 'rgba(225, 29, 72, 0.60)'
+        },
         itemStyle: { color: '#F43F5E' },
+        z: 2,
         xAxisIndex: 1,
         yAxisIndex: 3
       });

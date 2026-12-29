@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { formatRain, formatRainRate, type UnitSystem, type WeatherReading } from '$lib/types';
+  import { formatRain, formatRainRate, STORM_GAP_SECONDS, type StormSummary, type UnitSystem, type WeatherReading } from '$lib/types';
 
   export let reading: WeatherReading | null = null;
   export let unit: UnitSystem = 'imperial';
@@ -8,11 +8,38 @@
   export let monthTotal: number = 0;
   export let yearTotal: number = 0;
   export let rainHourly24h: number[] = [];
-  export let lastRainEvent: { timestamp: number; amount: number } | null = null;
+  export let lastStorm: StormSummary | null = null;
   export let isOnline: boolean = true;
 
   // Northern Virginia (IAD/DCA) monthly precipitation normals in inches (Jan-Dec)
   const MONTHLY_NORMALS_IN = [3.05, 2.75, 3.55, 3.30, 4.30, 4.10, 4.05, 3.55, 3.85, 3.45, 3.15, 3.40];
+  const ANNUAL_NORMAL_IN = Math.round(MONTHLY_NORMALS_IN.reduce((sum, v) => sum + v, 0) * 100) / 100;
+  const LAP_BAR_COLORS = ['bg-sky-500', 'bg-emerald-500', 'bg-amber-500', 'bg-violet-500', 'bg-rose-500'];
+
+  function getLapBar(total: number, normal: number): { pct: number; baseClass: string; fillClass: string; fillWidth: number } {
+    if (normal <= 0 || total <= 0) {
+      return { pct: 0, baseClass: '', fillClass: LAP_BAR_COLORS[0], fillWidth: 0 };
+    }
+    const exactPct = (total / normal) * 100;
+    const pct = Math.round(exactPct);
+    const lap = Math.floor(Math.max(0, exactPct - 0.0001) / 100);
+    if (lap <= 0) {
+      return {
+        pct,
+        baseClass: '',
+        fillClass: LAP_BAR_COLORS[0],
+        fillWidth: Math.min(100, Math.max(0, exactPct))
+      };
+    }
+    const prevIdx = Math.min(lap - 1, LAP_BAR_COLORS.length - 1);
+    const currIdx = Math.min(lap, LAP_BAR_COLORS.length - 1);
+    return {
+      pct,
+      baseClass: LAP_BAR_COLORS[prevIdx],
+      fillClass: LAP_BAR_COLORS[currIdx],
+      fillWidth: lap >= LAP_BAR_COLORS.length ? 100 : Math.min(100, Math.max(0, exactPct - lap * 100))
+    };
+  }
 
   let nowSec = Math.floor(Date.now() / 1000);
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -46,14 +73,30 @@
     return `${days}d ago`;
   }
 
+  function formatDuration(sec: number): string {
+    const mins = Math.round(sec / 60);
+    if (mins < 60) return `${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+  }
+
   $: isRaining = isOnline && (reading?.rain_rate_in_hr || 0) > 0;
   $: intensity = getRainIntensity(reading?.rain_rate_in_hr || 0);
   $: bars = rainHourly24h.length === 24 ? rainHourly24h : new Array(24).fill(0);
   $: maxBar = Math.max(...bars, 0);
+  $: stormDurationSec = lastStorm ? Math.max(0, lastStorm.endTimestamp - lastStorm.startTimestamp) : 0;
+  $: activeStormTotal = reading?.storm_rain_in ?? (lastStorm && (nowSec - lastStorm.endTimestamp <= STORM_GAP_SECONDS) ? lastStorm.totalIn : 0);
+  $: stormDurationText = stormDurationSec >= 60 ? ` (lasted ${formatDuration(stormDurationSec)})` : '';
+  $: stormTotalText = lastStorm ? `${formatRain(lastStorm.totalIn, unit)}${stormDurationText}` : '';
+  $: stormAgoText = lastStorm ? formatAgo(lastStorm.endTimestamp, nowSec) : '';
+  $: stormTitle = lastStorm && lastStorm.peakRateInHr > 0
+    ? `Peak rate: ${formatRainRate(lastStorm.peakRateInHr, unit)} (resets after 12h dry)`
+    : 'Resets after 12h dry';
 
   $: currentMonthAvgIn = MONTHLY_NORMALS_IN[new Date(nowSec * 1000).getMonth()] ?? 3.40;
-  $: monthPct = Math.round((monthTotal / currentMonthAvgIn) * 100);
-  $: monthBarWidth = Math.min(100, Math.max(0, monthPct));
+  $: monthBar = getLapBar(monthTotal, currentMonthAvgIn);
+  $: yearBar = getLapBar(yearTotal, ANNUAL_NORMAL_IN);
 </script>
 
 <div class="relative overflow-hidden rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors flex flex-col justify-between h-full flex-1">
@@ -98,9 +141,16 @@
       </span>
     </div>
 
-    {#if lastRainEvent}
-      <div class="text-xs font-mono text-slate-400 dark:text-slate-500 mt-1">
-        Last rain: {formatAgo(lastRainEvent.timestamp, nowSec)} ({formatRain(lastRainEvent.amount, unit)})
+    {#if lastStorm}
+      <div
+        class="text-xs font-mono text-slate-400 dark:text-slate-500 mt-1"
+        title={stormTitle}
+      >
+        {#if isRaining}
+          Current storm: {stormTotalText}
+        {:else}
+          Last storm: {stormAgoText} · {stormTotalText}
+        {/if}
       </div>
     {/if}
 
@@ -127,37 +177,35 @@
         Storm
       </span>
       <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
-        {formatRain(reading?.storm_rain_in, unit)}
+        {formatRain(activeStormTotal, unit)}
       </span>
     </div>
 
-    <!-- Month to Date + Monthly Normal Bar -->
-    <div class="flex flex-col">
-      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
-        Month
-      </span>
-      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
-        {formatRain(monthTotal, unit)}
-      </span>
-      <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1 mt-1.5 overflow-hidden">
-        <div
-          class="bg-sky-500 h-full rounded-full transition-all duration-300"
-          style="width: {monthBarWidth}%"
-        ></div>
+    <!-- Month & Year Accumulations with Multi-Lap Normal Bars -->
+    {#each [
+      { label: 'Month', total: monthTotal, normal: currentMonthAvgIn, bar: monthBar },
+      { label: 'Year', total: yearTotal, normal: ANNUAL_NORMAL_IN, bar: yearBar }
+    ] as period}
+      <div class="flex flex-col">
+        <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
+          {period.label}
+        </span>
+        <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+          {formatRain(period.total, unit)}
+        </span>
+        <div class="relative w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 mt-1.5 overflow-hidden">
+          {#if period.bar.baseClass}
+            <div class="absolute inset-0 {period.bar.baseClass}"></div>
+          {/if}
+          <div
+            class="relative z-10 {period.bar.fillClass} h-full rounded-full transition-all duration-300"
+            style="width: {period.bar.fillWidth}%"
+          ></div>
+        </div>
+        <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-1 truncate">
+          {period.bar.pct}% of {formatRain(period.normal, unit)} avg
+        </span>
       </div>
-      <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-1 truncate">
-        {monthPct}% of {formatRain(currentMonthAvgIn, unit)} avg
-      </span>
-    </div>
-
-    <!-- Year to Date -->
-    <div class="flex flex-col">
-      <span class="text-[11px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 font-mono">
-        Year
-      </span>
-      <span class="text-base sm:text-lg font-semibold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
-        {formatRain(yearTotal, unit)}
-      </span>
-    </div>
+    {/each}
   </div>
 </div>

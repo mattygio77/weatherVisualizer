@@ -1,5 +1,6 @@
 import { insertBatchReadings, getDb, getState, setState, getDbStats } from './db';
 import { initRainState, type WeatherReading } from './meteorology';
+import { applyTipToStorm, STORM_GAP_SECONDS, type StormSummary } from '$lib/types';
 
 const FLUSH_INTERVAL_HOURS = parseFloat(process.env.FLUSH_INTERVAL_HOURS || '3');
 const FLUSH_INTERVAL_MS = FLUSH_INTERVAL_HOURS * 3600 * 1000;
@@ -57,7 +58,7 @@ const stationState: StationState = {
 };
 
 let lastPersistedRainIn: number | null = null;
-let lastRainEvent: { timestamp: number; amount: number } | null = null;
+let lastStorm: StormSummary | null = null;
 
 // Initialize 24-hour RAM cache and persistent baselines from SQLite at container startup
 export function initBuffer() {
@@ -183,13 +184,58 @@ export function initBuffer() {
       setState('year_str', curYearStr);
     }
 
-    // Restore last known cumulative rain counter so post-outage delta is recovered
+    // Seed last storm summary from SQLite once on boot (and fold any newer RAM tips)
+    const rainRows = db.prepare(`
+      SELECT timestamp, rain_delta_in, rain_rate_in_hr
+      FROM readings_raw
+      WHERE rain_delta_in > 0
+      ORDER BY timestamp DESC
+      LIMIT 5000
+    `).all() as any[];
+
+    if (rainRows && rainRows.length > 0) {
+      let endTs = Number(rainRows[0].timestamp);
+      let startTs = endTs;
+      let totalIn = 0;
+      let peakRate = 0;
+      let prevTs = endTs;
+
+      for (const row of rainRows) {
+        const ts = Number(row.timestamp);
+        if (prevTs - ts > STORM_GAP_SECONDS) break;
+        startTs = ts;
+        totalIn += Number(row.rain_delta_in) || 0;
+        peakRate = Math.max(peakRate, Number(row.rain_rate_in_hr) || 0);
+        prevTs = ts;
+      }
+
+      lastStorm = {
+        startTimestamp: startTs,
+        endTimestamp: endTs,
+        totalIn: Math.round(totalIn * 100) / 100,
+        peakRateInHr: Math.round(peakRate * 100) / 100
+      };
+    }
+
+    for (const r of recentCache24h) {
+      if ((r.rain_delta_in || 0) > 0 && (!lastStorm || r.timestamp > lastStorm.endTimestamp)) {
+        lastStorm = applyTipToStorm(lastStorm, r.timestamp, r.rain_delta_in, r.rain_rate_in_hr || 0);
+      }
+    }
+
+    // Restore last known cumulative rain counter and active storm state across restarts
     const savedLastRainIn = getState('last_rain_in');
     if (savedLastRainIn !== null) {
       const parsedLastRain = parseFloat(savedLastRainIn);
       if (!isNaN(parsedLastRain)) {
         lastPersistedRainIn = parsedLastRain;
-        initRainState(parsedLastRain);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const isActiveStorm = lastStorm !== null && (nowSec - lastStorm.endTimestamp) <= STORM_GAP_SECONDS;
+        initRainState(
+          parsedLastRain,
+          isActiveStorm ? lastStorm!.totalIn : 0,
+          lastStorm ? lastStorm.endTimestamp : 0
+        );
       }
     }
 
@@ -215,20 +261,6 @@ export function initBuffer() {
     };
 
     console.log(`[RAM-Buffer] Station state initialized: midnight baseline=${stationState.midnightRainCounter} (${stationState.midnightDay}), TodayRain=${ramRainTotals.rainToday}"`);
-
-    // Seed last rain event from RAM cache or SQLite once on boot
-    for (let i = recentCache24h.length - 1; i >= 0; i--) {
-      if ((recentCache24h[i].rain_delta_in || 0) > 0) {
-        lastRainEvent = { timestamp: recentCache24h[i].timestamp, amount: recentCache24h[i].rain_delta_in };
-        break;
-      }
-    }
-    if (!lastRainEvent) {
-      const lastRow = db.prepare('SELECT timestamp, rain_delta_in as amount FROM readings_raw WHERE rain_delta_in > 0 ORDER BY timestamp DESC LIMIT 1').get() as any;
-      if (lastRow && lastRow.timestamp) {
-        lastRainEvent = { timestamp: Number(lastRow.timestamp), amount: Number(lastRow.amount) };
-      }
-    }
   } catch (err: any) {
     console.warn(`[RAM-Buffer] Cache initialization note: ${err.message}`);
   }
@@ -317,7 +349,7 @@ export function updateRainAndPush(reading: WeatherReading, rawRainIn: number | n
   ramRainTotals.rain24h = Math.max(ramRainTotals.rainToday, Math.round(r24 * 100) / 100);
 
   if ((reading.rain_delta_in || 0) > 0) {
-    lastRainEvent = { timestamp: reading.timestamp, amount: reading.rain_delta_in };
+    lastStorm = applyTipToStorm(lastStorm, reading.timestamp, reading.rain_delta_in, reading.rain_rate_in_hr || 0);
   }
 
   pushReading(reading);
@@ -342,8 +374,8 @@ export function getRamRainTotals(): RamRainTotals {
   return { ...ramRainTotals };
 }
 
-export function getLastRainEvent(): { timestamp: number; amount: number } | null {
-  return lastRainEvent ? { ...lastRainEvent } : null;
+export function getLastStorm(): StormSummary | null {
+  return lastStorm ? { ...lastStorm } : null;
 }
 
 export function getHourlyRain24h(): number[] {

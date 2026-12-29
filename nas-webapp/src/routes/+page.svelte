@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import type { PageData } from './$types';
-  import type { UnitSystem, WeatherReading } from '$lib/types';
+  import { applyTipToStorm, type StormSummary, type UnitSystem, type WeatherReading } from '$lib/types';
 
   import Header from '$lib/components/Header.svelte';
   import TempHeroCard from '$lib/components/TempHeroCard.svelte';
@@ -26,7 +26,7 @@
   let monthTotal = data.monthTotal;
   let yearTotal = data.yearTotal;
   let rainHourly24h: number[] = data.rainHourly24h || [];
-  let lastRainEvent: { timestamp: number; amount: number } | null = data.lastRainEvent || null;
+  let lastStorm: StormSummary | null = data.lastStorm || null;
   let sparkline = data.sparkline || [];
 
   let lastPacketSecondsAgo = reading ? Math.max(0, Math.floor(Date.now() / 1000 - reading.timestamp)) : -1;
@@ -66,6 +66,9 @@
         const json = await res.json();
         bufferStats = json.buffer;
         dbStats = json.database;
+        if (json.last_storm) {
+          lastStorm = json.last_storm;
+        }
         if (json.latest_reading && (!reading || json.latest_reading.timestamp > reading.timestamp)) {
           reading = json.latest_reading;
           if (reading.rain_today_in !== undefined && reading.rain_today_in !== null) {
@@ -122,7 +125,7 @@
         }
 
         if ((fresh.rain_delta_in || 0) > 0) {
-          lastRainEvent = { timestamp: fresh.timestamp, amount: fresh.rain_delta_in };
+          lastStorm = applyTipToStorm(lastStorm, fresh.timestamp, fresh.rain_delta_in, fresh.rain_rate_in_hr || 0);
           if (rainHourly24h.length === 24) {
             rainHourly24h = [
               ...rainHourly24h.slice(0, 23),
@@ -196,7 +199,7 @@
           {monthTotal}
           {yearTotal}
           {rainHourly24h}
-          {lastRainEvent}
+          {lastStorm}
           {isOnline}
         />
       </div>

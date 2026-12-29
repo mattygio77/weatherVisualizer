@@ -1,3 +1,5 @@
+import { STORM_GAP_SECONDS } from '$lib/types';
+
 /**
  * Meteorological Calculations & Conversions
  * Implements NWS formulas, Magnus-Tetens dew point, Rothfusz heat index,
@@ -132,9 +134,17 @@ const rainState: RainState = {
   tipTimestamps: []
 };
 
-export function initRainState(lastCumulativeIn: number | null) {
+export function initRainState(
+  lastCumulativeIn: number | null,
+  stormSumIn: number = 0,
+  lastRainTimestamp: number = 0
+) {
   if (lastCumulativeIn !== null && !isNaN(lastCumulativeIn)) {
     rainState.lastCumulativeIn = lastCumulativeIn;
+  }
+  if (stormSumIn > 0 && lastRainTimestamp > 0) {
+    rainState.stormSumIn = Math.round(stormSumIn * 100) / 100;
+    rainState.lastRainTimestamp = lastRainTimestamp;
   }
 }
 
@@ -154,7 +164,7 @@ export function processRainTelemetry(
   }
 
   // 12 hours of dry weather resets storm total
-  if (timestamp - rainState.lastRainTimestamp > 12 * 3600) {
+  if (timestamp - rainState.lastRainTimestamp > STORM_GAP_SECONDS) {
     rainState.stormSumIn = 0;
   }
 
