@@ -122,61 +122,83 @@
     // Sort data chronologically ascending
     const sorted = [...data].sort((a, b) => a.timestamp - b.timestamp);
 
-    // Find the latest known rain_today_in from data or activeRainToday
-    let latestKnownTodayRain: number | null = activeRainToday;
-    for (let i = sorted.length - 1; i >= 0; i--) {
-      if (sorted[i].rain_today_in !== undefined && sorted[i].rain_today_in !== null) {
-        latestKnownTodayRain = sorted[i].rain_today_in;
-        break;
+    const dayKey = (tsSec: number): string => {
+      const dt = new Date(tsSec * 1000);
+      return `${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}`;
+    };
+    const round2 = (v: number): number => Math.round(v * 100) / 100;
+
+    const todayKey = dayKey(Math.floor(Date.now() / 1000));
+    const n = sorted.length;
+    const rainAtPoint: number[] = new Array(n).fill(0);
+
+    // Group sorted indices by local calendar day so midnight resets and anchors stay isolated per day
+    const dayGroups = new Map<string, number[]>();
+    for (let i = 0; i < n; i++) {
+      const key = dayKey(sorted[i].timestamp);
+      let group = dayGroups.get(key);
+      if (!group) {
+        group = [];
+        dayGroups.set(key, group);
       }
+      group.push(i);
     }
 
-    const now = new Date();
-    const startOfTodaySec = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime() / 1000);
-    const n = sorted.length;
-    const rainAtPoint: number[] = new Array(n);
+    for (const [key, indices] of dayGroups.entries()) {
+      let lastAnchorPos = -1;
+      for (let p = indices.length - 1; p >= 0; p--) {
+        const val = sorted[indices[p]].rain_today_in;
+        if (val !== undefined && val !== null) {
+          lastAnchorPos = p;
+          break;
+        }
+      }
 
-    // Precalculate rain accumulation for today's points by integrating backwards from latestKnownTodayRain
-    if (latestKnownTodayRain !== null && latestKnownTodayRain > 0) {
-      let trailingDelta = 0;
-      for (let i = n - 1; i >= 0; i--) {
-        const d = sorted[i];
-        if (d.timestamp >= startOfTodaySec) {
+      const hasDayAnchor = lastAnchorPos !== -1;
+      const useActiveTodayAnchor = !hasDayAnchor && key === todayKey && activeRainToday !== null && activeRainToday >= 0;
+
+      if (hasDayAnchor || useActiveTodayAnchor) {
+        // Backwards pass: anchor pre-restart points (missing rain_today_in) to the next known value for the same day
+        let anchorRain = hasDayAnchor ? sorted[indices[lastAnchorPos]].rain_today_in : activeRainToday!;
+        let trailingDelta = 0;
+        const startBackPos = hasDayAnchor ? lastAnchorPos : indices.length - 1;
+
+        for (let p = startBackPos; p >= 0; p--) {
+          const idx = indices[p];
+          const d = sorted[idx];
           if (d.rain_today_in !== undefined && d.rain_today_in !== null) {
-            rainAtPoint[i] = d.rain_today_in;
-            trailingDelta = Math.max(0, Math.round((latestKnownTodayRain - d.rain_today_in) * 100) / 100);
+            anchorRain = d.rain_today_in;
+            trailingDelta = 0;
+            rainAtPoint[idx] = d.rain_today_in;
           } else {
-            const calculated = Math.max(0, Math.round((latestKnownTodayRain - trailingDelta) * 100) / 100);
-            rainAtPoint[i] = calculated;
+            rainAtPoint[idx] = Math.max(0, round2(anchorRain - trailingDelta));
           }
           trailingDelta += (d.rain_delta_in || 0);
-        } else {
-          rainAtPoint[i] = -1;
+        }
+
+        // Forward pass: fill any trailing points after the last known anchor in this day
+        if (hasDayAnchor && lastAnchorPos < indices.length - 1) {
+          let running = sorted[indices[lastAnchorPos]].rain_today_in;
+          for (let p = lastAnchorPos + 1; p < indices.length; p++) {
+            const idx = indices[p];
+            running = round2(running + (sorted[idx].rain_delta_in || 0));
+            rainAtPoint[idx] = running;
+          }
+        }
+      } else {
+        // No rain_today_in anchor for this day (e.g., SQLite rollups): forward-sum rain_delta_in from 0
+        let running = 0;
+        for (let p = 0; p < indices.length; p++) {
+          const idx = indices[p];
+          running = round2(running + (sorted[idx].rain_delta_in || 0));
+          rainAtPoint[idx] = running;
         }
       }
     }
 
-    let cumulativeRain = 0;
-    let prevDay = -1;
-
     for (let i = 0; i < n; i++) {
       const d = sorted[i];
-      const dDate = new Date(d.timestamp * 1000);
-      const dayNum = dDate.getDate();
-
-      // Reset daily accumulation at local midnight
-      if (prevDay !== -1 && dayNum !== prevDay) {
-        cumulativeRain = 0;
-      }
-      prevDay = dayNum;
-
-      if (d.timestamp >= startOfTodaySec && rainAtPoint[i] !== undefined && rainAtPoint[i] >= 0) {
-        cumulativeRain = rainAtPoint[i];
-      } else if (d.rain_today_in !== undefined && d.rain_today_in !== null) {
-        cumulativeRain = d.rain_today_in;
-      } else {
-        cumulativeRain = Math.round((cumulativeRain + (d.rain_delta_in || 0)) * 100) / 100;
-      }
+      const cumulativeRain = rainAtPoint[i];
 
       // Detect data gaps between consecutive points
       if (i > 0) {

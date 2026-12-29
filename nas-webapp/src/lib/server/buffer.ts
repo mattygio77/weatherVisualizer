@@ -75,12 +75,37 @@ export function initBuffer() {
     `).all(cutoff24h) as any[];
 
     if (rows && rows.length > 0) {
-      recentCache24h = rows.map(r => ({
-        ...r,
-        feels_like_type: 'Actual',
-        comfort_level: 'Comfortable'
-      }));
-      console.log(`[RAM-Buffer] Seeded 24-hour RAM cache with ${recentCache24h.length} readings from SQLite.`);
+      // Include rain that fell earlier on the cutoff day (midnight -> cutoff24h)
+      // so the 24H chart shows true calendar-day accumulation even after a restart.
+      const cutoffDate = new Date(cutoff24h * 1000);
+      const startOfCutoffDay = Math.floor(
+        new Date(cutoffDate.getFullYear(), cutoffDate.getMonth(), cutoffDate.getDate(), 0, 0, 0).getTime() / 1000
+      );
+      const preWindowRow = db.prepare(`
+        SELECT COALESCE(SUM(rain_delta_in), 0) as total
+        FROM readings_raw
+        WHERE timestamp >= ? AND timestamp < ?
+      `).get(startOfCutoffDay, cutoff24h) as any;
+
+      let runningTodayRain = Number(preWindowRow?.total) || 0;
+      let prevDayKey = `${cutoffDate.getFullYear()}-${cutoffDate.getMonth() + 1}-${cutoffDate.getDate()}`;
+
+      recentCache24h = rows.map(r => {
+        const dt = new Date(r.timestamp * 1000);
+        const dKey = `${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}`;
+        if (dKey !== prevDayKey) {
+          runningTodayRain = 0;
+          prevDayKey = dKey;
+        }
+        runningTodayRain = Math.round((runningTodayRain + (Number(r.rain_delta_in) || 0)) * 100) / 100;
+        return {
+          ...r,
+          rain_today_in: runningTodayRain,
+          feels_like_type: 'Actual',
+          comfort_level: 'Comfortable'
+        };
+      });
+      console.log(`[RAM-Buffer] Seeded 24-hour RAM cache with ${recentCache24h.length} readings from SQLite (pre-window rain=${Math.round((Number(preWindowRow?.total) || 0) * 100) / 100}").`);
     }
 
     // Async backfill from pi-relay spool to fill any gap since last SQLite batch flush
