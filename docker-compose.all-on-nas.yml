@@ -86,3 +86,31 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  watchdog:
+    build: ./watchdog
+    container_name: weather-watchdog
+    restart: unless-stopped
+    user: "0:0"
+    depends_on:
+      - pi-relay
+      - weather-web
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /volume1/docker/weather-station/data/discord_webhook.txt:/config/discord_webhook.txt:ro
+    environment:
+      - PI_RELAY_HEALTH_URL=http://pi-relay:3001/health
+      - WEATHER_WEB_URL=http://weather-web:3000/
+      - WEBHOOK_FILE=/config/discord_webhook.txt
+      - WATCHED_CONTAINERS=weather-web,pi-relay,rtl_433
+      - CHECK_INTERVAL_SEC=60
+      - STALE_MINUTES=10
+      - FLAP_RESTARTS_THRESHOLD=3
+      - FLAP_WINDOW_MINUTES=10
+      - REMINDER_HOURS=6
+      - TZ=America/New_York
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"

@@ -46,7 +46,8 @@ tar --exclude='node_modules' --exclude='.git' --exclude='.svelte-kit' --exclude=
   docker-compose.all-on-nas.yml \
   docker-compose.yml \
   pi-ingest \
-  nas-webapp | \
+  nas-webapp \
+  watchdog | \
   ssh -o StrictHostKeyChecking=no $KEY_ARG "${NAS_USER}@${NAS_IP}" "tar -xzf - -C ${TARGET_DIR} && cp ${TARGET_DIR}/docker-compose.all-on-nas.yml ${TARGET_DIR}/docker-compose.yml"
 
 # 3. Clean up obsolete .env and legacy pin.txt so DASHBOARD_PIN in compose is authoritative
