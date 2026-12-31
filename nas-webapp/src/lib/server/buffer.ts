@@ -59,6 +59,12 @@ const stationState: StationState = {
 
 let lastPersistedRainIn: number | null = null;
 let lastStorm: StormSummary | null = null;
+// Deferred station_state writes flushed together with readings on the 3-hour batch timer (or shutdown)
+const pendingStateWrites = new Map<string, string>();
+
+function queueState(key: string, value: string) {
+  pendingStateWrites.set(key, value);
+}
 
 // Initialize 24-hour RAM cache and persistent baselines from SQLite at container startup
 export function initBuffer() {
@@ -322,7 +328,7 @@ export function updateRainAndPush(reading: WeatherReading, rawRainIn: number | n
   if (rawRainIn !== null && !isNaN(rawRainIn)) {
     if (lastPersistedRainIn === null || rawRainIn !== lastPersistedRainIn) {
       lastPersistedRainIn = rawRainIn;
-      setState('last_rain_in', String(rawRainIn));
+      queueState('last_rain_in', String(rawRainIn));
     }
 
     const d = new Date(reading.timestamp * 1000);
@@ -335,24 +341,24 @@ export function updateRainAndPush(reading: WeatherReading, rawRainIn: number | n
       console.log(`[Rain] Midnight rollover from ${stationState.midnightDay} to ${dayStr}. Setting baseline to ${rawRainIn}`);
       stationState.midnightRainCounter = rawRainIn;
       stationState.midnightDay = dayStr;
-      setState('midnight_rain_counter', String(rawRainIn));
-      setState('midnight_day', dayStr);
+      queueState('midnight_rain_counter', String(rawRainIn));
+      queueState('midnight_day', dayStr);
     }
 
     // Month rollover check
     if (monthStr !== stationState.monthStr) {
       stationState.monthRainCounter = rawRainIn;
       stationState.monthStr = monthStr;
-      setState('month_rain_counter', String(rawRainIn));
-      setState('month_str', monthStr);
+      queueState('month_rain_counter', String(rawRainIn));
+      queueState('month_str', monthStr);
     }
 
     // Year rollover check
     if (yearStr !== stationState.yearStr) {
       stationState.yearRainCounter = rawRainIn;
       stationState.yearStr = yearStr;
-      setState('year_rain_counter', String(rawRainIn));
-      setState('year_str', yearStr);
+      queueState('year_rain_counter', String(rawRainIn));
+      queueState('year_str', yearStr);
     }
 
     const todayRain = Math.max(0, Math.round((rawRainIn - stationState.midnightRainCounter) * 100) / 100);
@@ -558,19 +564,26 @@ function bucketReadings(items: WeatherReading[], bucketSeconds: number) {
  */
 export function flushBufferToDisk(): { flushedCount: number; timestamp: number } {
   const count = unflushedQueue.length;
-  if (count === 0) {
+  const stateEntries = Array.from(pendingStateWrites.entries());
+  if (count === 0 && stateEntries.length === 0) {
     lastFlushTimestamp = Math.floor(Date.now() / 1000);
     return { flushedCount: 0, timestamp: lastFlushTimestamp };
   }
 
-  console.log(`[RAM-Buffer] Flushing ${count} readings to SQLite WAL database...`);
+  console.log(`[RAM-Buffer] Flushing ${count} readings and ${stateEntries.length} state key(s) to SQLite WAL database...`);
   const batch = [...unflushedQueue];
   unflushedQueue = [];
+  pendingStateWrites.clear();
 
   try {
-    insertBatchReadings(batch);
+    if (count > 0) {
+      insertBatchReadings(batch);
+    }
+    for (const [k, v] of stateEntries) {
+      setState(k, v);
+    }
     lastFlushTimestamp = Math.floor(Date.now() / 1000);
-    console.log(`[RAM-Buffer] Successfully flushed ${count} readings to disk.`);
+    console.log(`[RAM-Buffer] Successfully flushed ${count} readings and ${stateEntries.length} state key(s) to disk.`);
 
     // Hard drives are already spinning during flush, safely refresh RAM stats
     try {
@@ -580,8 +593,13 @@ export function flushBufferToDisk(): { flushedCount: number; timestamp: number }
     return { flushedCount: count, timestamp: lastFlushTimestamp };
   } catch (err: any) {
     console.error(`[RAM-Buffer] Failed to flush batch to SQLite: ${err.message}`);
-    // Restore batch to queue so data isn't lost
+    // Restore batch and state keys so data isn't lost
     unflushedQueue = [...batch, ...unflushedQueue];
+    for (const [k, v] of stateEntries) {
+      if (!pendingStateWrites.has(k)) {
+        pendingStateWrites.set(k, v);
+      }
+    }
     throw err;
   }
 }

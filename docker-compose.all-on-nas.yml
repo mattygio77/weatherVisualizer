@@ -10,15 +10,11 @@ services:
       - INGEST_API_KEY=${INGEST_API_KEY:-acurite_sdr_secure_ingest_key_2026}
       - SPOOL_FILE=/dev/shm/weather_spool.json
       - SPOOL_MAX_HOURS=6
-      - DEBUG=true
+      - DEBUG=false
     ports:
       - "3001:3001"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
+    # No Docker healthcheck: `docker exec` every 5s forces Btrfs metadata fsyncs on Synology RAID1.
+    # rtl_433 waits on pi-relay:3001 directly, and watchdog polls /health over HTTP.
     logging:
       driver: "json-file"
       options:
@@ -31,8 +27,7 @@ services:
     restart: unless-stopped
     privileged: true
     depends_on:
-      pi-relay:
-        condition: service_healthy
+      - pi-relay
     devices:
       - /dev/bus/usb:/dev/bus/usb
     # Wait for pi-relay DNS/port even on non-Compose daemon restarts, and omit -F kv
@@ -64,8 +59,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
-      pi-relay:
-        condition: service_healthy
+      - pi-relay
     ports:
       - "3000:3000"
     volumes:
